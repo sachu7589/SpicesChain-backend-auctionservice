@@ -128,6 +128,139 @@ router.get('/blockchain/history', (req, res) => {
   }
 });
 
+// Update auction (Description and Increment Value only)
+router.put('/:id/update', async (req, res) => {
+  try {
+    const { description, incrementValue } = req.body;
+    const auctionId = req.params.id;
+
+    // Validation
+    if (!description && !incrementValue) {
+      return res.status(400).json({ error: 'At least one field (description or incrementValue) is required' });
+    }
+
+    if (incrementValue !== undefined && incrementValue <= 0) {
+      return res.status(400).json({ error: 'Increment value must be greater than 0' });
+    }
+
+    // Find auction
+    const auction = await Auction.findById(auctionId);
+    if (!auction) {
+      return res.status(404).json({ error: 'Auction not found' });
+    }
+
+    // Check if auction can be updated (only if not ended)
+    if (auction.status === 'ended') {
+      return res.status(400).json({ error: 'Cannot update ended auction' });
+    }
+
+    // Prepare update data
+    const updateData = {};
+    if (description !== undefined) updateData.description = description;
+    if (incrementValue !== undefined) updateData.incrementValue = incrementValue;
+
+    // Create blockchain transaction for update
+    const updateTransaction = {
+      type: 'auction_update',
+      auctionId: auctionId,
+      originalHash: auction.blockchainHash,
+      updatedFields: updateData,
+      timestamp: new Date()
+    };
+
+    const blockchainResult = blockchain.addAuctionToBlockchain(updateTransaction);
+
+    // Update auction
+    const updatedAuction = await Auction.findByIdAndUpdate(
+      auctionId,
+      { 
+        ...updateData,
+        blockchainHash: blockchainResult.blockHash 
+      },
+      { new: true, runValidators: true }
+    );
+
+    res.json({
+      message: 'Auction updated successfully',
+      auction: {
+        id: updatedAuction._id,
+        spiceType: updatedAuction.spiceType,
+        auctionTitle: updatedAuction.auctionTitle,
+        description: updatedAuction.description,
+        incrementValue: updatedAuction.incrementValue,
+        status: updatedAuction.status,
+        blockchainHash: updatedAuction.blockchainHash
+      },
+      blockchain: {
+        transactionId: blockchainResult.transactionId,
+        blockHash: blockchainResult.blockHash,
+        blockIndex: blockchainResult.blockIndex,
+        timestamp: blockchainResult.timestamp
+      }
+    });
+
+  } catch (error) {
+    console.error('Error updating auction:', error);
+    res.status(500).json({ error: 'Failed to update auction' });
+  }
+});
+
+// Delete auction
+router.delete('/:id', async (req, res) => {
+  try {
+    const auctionId = req.params.id;
+
+    // Find auction
+    const auction = await Auction.findById(auctionId);
+    if (!auction) {
+      return res.status(404).json({ error: 'Auction not found' });
+    }
+
+    // Check if auction can be deleted (only if not active or ended)
+    if (auction.status === 'active') {
+      return res.status(400).json({ error: 'Cannot delete active auction' });
+    }
+
+    // Create blockchain transaction for deletion
+    const deleteTransaction = {
+      type: 'auction_delete',
+      auctionId: auctionId,
+      originalHash: auction.blockchainHash,
+      deletedAuction: {
+        spiceType: auction.spiceType,
+        auctionTitle: auction.auctionTitle,
+        deletedAt: new Date()
+      },
+      timestamp: new Date()
+    };
+
+    const blockchainResult = blockchain.addAuctionToBlockchain(deleteTransaction);
+
+    // Delete auction
+    await Auction.findByIdAndDelete(auctionId);
+
+    res.json({
+      message: 'Auction deleted successfully',
+      deletedAuction: {
+        id: auction._id,
+        spiceType: auction.spiceType,
+        auctionTitle: auction.auctionTitle,
+        deletedAt: new Date()
+      },
+      blockchain: {
+        transactionId: blockchainResult.transactionId,
+        blockHash: blockchainResult.blockHash,
+        blockIndex: blockchainResult.blockIndex,
+        timestamp: blockchainResult.timestamp
+      }
+    });
+
+  } catch (error) {
+    console.error('Error deleting auction:', error);
+    res.status(500).json({ error: 'Failed to delete auction' });
+  }
+});
+
 // Verify blockchain integrity
 router.get('/blockchain/verify', (req, res) => {
   try {
