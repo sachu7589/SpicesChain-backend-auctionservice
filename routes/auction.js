@@ -128,19 +128,23 @@ router.get('/blockchain/history', (req, res) => {
   }
 });
 
-// Update auction (Description and Increment Value only)
+// Update auction (Description, Increment Value, and Status)
 router.put('/:id/update', async (req, res) => {
   try {
-    const { description, incrementValue } = req.body;
+    const { description, incrementValue, status } = req.body;
     const auctionId = req.params.id;
 
     // Validation
-    if (!description && !incrementValue) {
-      return res.status(400).json({ error: 'At least one field (description or incrementValue) is required' });
+    if (!description && !incrementValue && status === undefined) {
+      return res.status(400).json({ error: 'At least one field (description, incrementValue, or status) is required' });
     }
 
     if (incrementValue !== undefined && incrementValue <= 0) {
       return res.status(400).json({ error: 'Increment value must be greater than 0' });
+    }
+
+    if (status !== undefined && status !== null && status !== 'Intervene' && status !== 'End Auction') {
+      return res.status(400).json({ error: 'Status must be null, "Intervene", or "End Auction"' });
     }
 
     // Find auction
@@ -149,15 +153,11 @@ router.put('/:id/update', async (req, res) => {
       return res.status(404).json({ error: 'Auction not found' });
     }
 
-    // Check if auction can be updated (only if not ended)
-    if (auction.status === 'ended') {
-      return res.status(400).json({ error: 'Cannot update ended auction' });
-    }
-
     // Prepare update data
     const updateData = {};
     if (description !== undefined) updateData.description = description;
     if (incrementValue !== undefined) updateData.incrementValue = incrementValue;
+    if (status !== undefined) updateData.status = status;
 
     // Create blockchain transaction for update
     const updateTransaction = {
@@ -214,11 +214,6 @@ router.delete('/:id', async (req, res) => {
     const auction = await Auction.findById(auctionId);
     if (!auction) {
       return res.status(404).json({ error: 'Auction not found' });
-    }
-
-    // Check if auction can be deleted (only if not active or ended)
-    if (auction.status === 'active') {
-      return res.status(400).json({ error: 'Cannot delete active auction' });
     }
 
     // Create blockchain transaction for deletion

@@ -43,8 +43,8 @@ const auctionSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['upcoming', 'active', 'ended', 'cancelled'],
-    default: 'upcoming'
+    enum: [null, 'Intervene', 'End Auction'],
+    default: null
   },
   currentBid: {
     type: Number,
